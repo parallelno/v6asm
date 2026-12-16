@@ -1968,7 +1968,7 @@ impl Assembler {
     }
 
     /// Accept signed or unsigned values representable in the destination width.
-    /// Call before narrowing casts so truncation is always explicit in source.
+    /// Used for operands whose destination requires a range check.
     fn check_value_range(value: i64, bits: u32, context: &str) -> AsmResult<i64> {
         let min = -(1i64 << (bits - 1));
         let max = (1i64 << bits) - 1;
@@ -2013,10 +2013,10 @@ impl Assembler {
         Ok(())
     }
 
-    /// Emit one 16-bit word of data from an expression (`.word`/`DW` element),
-    /// generating an `R_V6C_16` relocation in object mode if needed.
+    /// Emit the low 16 bits of a `.word`/`DW` value, generating an
+    /// `R_V6C_16` relocation in object mode if needed.
     fn emit_word_expr(&mut self, expr: &Expr) -> AsmResult<()> {
-        if self.output_format == OutputFormat::Obj {
+        let val = if self.output_format == OutputFormat::Obj {
             let active = self.obj.active;
             let off = self.obj.sections[active].size;
             let rv = self.eval_reloc(expr)?;
@@ -2032,18 +2032,14 @@ impl Assembler {
                     target,
                     addend: rv.addend,
                 });
-                self.out_emit_byte(0);
-                self.out_emit_byte(0);
+                0
             } else {
-                let val = Self::check_value_range(rv.require_constant()?, 16, ".word")? as u16;
-                self.out_emit_byte((val & 0xFF) as u8);
-                self.out_emit_byte(((val >> 8) & 0xFF) as u8);
+                rv.require_constant()?
             }
         } else {
-            let val = Self::check_value_range(self.eval_expr(expr)?, 16, ".word")? as u16;
-            self.out_emit_byte((val & 0xFF) as u8);
-            self.out_emit_byte(((val >> 8) & 0xFF) as u8);
-        }
+            self.eval_expr(expr)?
+        };
+        self.out_emit_bytes(&(val as u16).to_le_bytes());
         Ok(())
     }
 
@@ -2079,25 +2075,18 @@ impl Assembler {
         }, self.pc, active)
     }
 
-    /// Emit one 32-bit dword of data from an expression (`.dword`/`DD`
-    /// element). Relocatable values are not supported (no 32-bit V6C
-    /// relocation).
+    /// Emit the low 32 bits of a `.dword`/`DD` value. Relocatable values
+    /// are not supported (no 32-bit V6C relocation).
     fn emit_dword_expr(&mut self, expr: &Expr) -> AsmResult<()> {
-        if self.output_format == OutputFormat::Obj {
+        let val = if self.output_format == OutputFormat::Obj {
             let rv = self.eval_reloc(expr)?;
-            let val = rv.require_constant().map_err(|_| AsmError::new(
+            rv.require_constant().map_err(|_| AsmError::new(
                 "relocatable .dword is not supported (no 32-bit V6C relocation)",
-            ))?;
-            let val = Self::check_value_range(val, 32, ".dword")? as u32;
-            for i in 0..4 {
-                self.out_emit_byte(((val >> (i * 8)) & 0xFF) as u8);
-            }
+            ))?
         } else {
-            let val = Self::check_value_range(self.eval_expr(expr)?, 32, ".dword")? as u32;
-            for i in 0..4 {
-                self.out_emit_byte(((val >> (i * 8)) & 0xFF) as u8);
-            }
-        }
+            self.eval_expr(expr)?
+        };
+        self.out_emit_bytes(&(val as u32).to_le_bytes());
         Ok(())
     }
 

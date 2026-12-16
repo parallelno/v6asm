@@ -138,29 +138,27 @@ db >$ABCD       ; Emits $AB
 
 ### Operand and Data Ranges
 
-A **width-limited value** is an instruction operand or data element stored in
-a fixed number of bits. Values must fit the accepted destination range;
-values outside that range are errors:
+Instructions and some data directives check that a value fits the destination.
+For the destinations below, values outside the accepted range are errors:
 
 | Destination | Accepted range |
 |-------------|----------------|
 | 8-bit instruction immediate or port | -255 through 255 |
 | `.byte` / `DB`, `.storage` / `.reserve` fill byte | -128 through 255 |
-| 16-bit immediate/address, `.word` / `DW` | -32768 through 65535 |
-| `.dword` / `DD` | -2147483648 through 4294967295 |
+| 16-bit instruction immediate/address | -32768 through 65535 |
 | `RST` vector | 0 through 7 |
 
 Negative values are encoded modulo the destination width. In particular,
 8-bit instruction immediates accept negative magnitudes through -255 and store
 the low eight bits: `mvi a, -225` encodes an immediate byte of 31 (`$1F`),
 and `mvi a, -255` encodes 1. This extended negative range does not apply to
-data directives or `RST` vectors. These rules apply to all
+`.byte` elements, fill bytes, or `RST` vectors. These rules apply to all
 supported instruction forms, including Z80-compatible forms. `RST` accepts a
 constant expression, not just a literal, and validates the resulting vector.
 
-For ROM output, the assembler checks final resolved values, including forward
-label references. For object output, it checks constants during assembly;
-relocatable 16-bit addresses remain subject to the linker's range checks.
+For the destinations in the table, ROM output checks final resolved values,
+including forward label references, and object output checks constants during
+assembly. Relocatable 16-bit addresses remain subject to the linker's range checks.
 A relocatable address in an 8-bit immediate or `.byte` element must explicitly
 select its low byte with `<(expr)` or high byte with `>(expr)`, even if the label
 will eventually be placed below address 256:
@@ -174,11 +172,10 @@ db >(label)            ; object output: high-byte relocation
 lxi h, label           ; object output: full 16-bit address relocation
 ```
 
-This replaces earlier implicit truncation of out-of-range constants. To migrate,
-use byte extraction when selecting part of an address/value, or an explicit mask
-such as `VALUE & $FFFF` for intentional constant word truncation. A difference
-between labels in the same section is a constant and is checked against the
-destination range rather than requiring byte selection.
+`.word` / `DW` and `.dword` / `DD` truncate non-relocatable values to their low
+16 or 32 bits, respectively, without a range error. For example, `.word -58358`
+emits `0A 1C`. A difference between labels in the same section is a constant
+and follows the same destination rules as any other constant.
 
 ### Symbols
 

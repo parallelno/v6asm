@@ -68,7 +68,8 @@ can also omit the label; this is an **anonymous instance**.
   these regions at startup. This matches how v6gel allocates its
   `hero_runtime_data` / actor pools today.
 - **Initialized instance**: a named initializer list emits bytes at assembly
-  time; fields not listed are zero-initialized.
+  time; fields not listed are zero-initialized. Field values follow the matching
+  [data directive's emission rules](directives.md#data-emission).
 
 ```asm
 ; Uninitialized instance: reserves actor.size bytes, nothing is emitted.

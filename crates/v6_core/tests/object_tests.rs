@@ -80,14 +80,12 @@ fn width_limited_constants_reject_overflow_in_both_formats() {
     let word_instructions = [
         "lxi h,", "lxi sp,", "lda", "sta", "lhld", "shld", "jmp", "jnz", "jz", "jnc", "jc",
         "jpo", "jpe", "jp", "jm", "call", "cnz", "cz", "cnc", "cc", "cpo", "cpe", "cp", "cm",
-        ".word", "dw",
     ];
     for format in [OutputFormat::Rom, OutputFormat::Obj] {
         for (instructions, values) in [
             (byte_instructions.as_slice(), [-256i64, 256]),
             ([".byte", "db", ".storage 1,"].as_slice(), [-129, 256]),
             (word_instructions.as_slice(), [-32769, 65536]),
-            ([".dword", "dd"].as_slice(), [-2147483649, 4294967296]),
         ] {
             for instruction in instructions {
                 for value in values {
@@ -99,6 +97,33 @@ fn width_limited_constants_reject_overflow_in_both_formats() {
             }
         }
     }
+}
+
+#[test]
+fn word_and_dword_data_truncate_in_both_formats() {
+    let source = "STATUS = ~($e0) - 3\n\
+        .word STATUS << 8 | 10, $12345\n\
+        DW -32769, $10000\n\
+        .dword $123456789, -2147483649\n\
+        DD $100000000, -4294967297\n\
+        .struct record\n\
+        w: word\n\
+        d: dword\n\
+        .ends\n\
+        item: record(w = $10001, d = $100000002)\n";
+    let expected = vec![
+        0x0a, 0x1c, 0x45, 0x23, 0xff, 0x7f, 0x00, 0x00,
+        0x89, 0x67, 0x45, 0x23, 0xff, 0xff, 0xff, 0x7f,
+        0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff,
+        0x01, 0x00, 0x02, 0x00, 0x00, 0x00,
+    ];
+    let rom = assemble_rom(source).unwrap();
+    let bytes: Vec<_> = (0..expected.len()).map(|i| rom.output.read_byte(i as u16).unwrap()).collect();
+    assert_eq!(bytes, expected);
+
+    let obj = assemble_obj(source).unwrap();
+    assert_eq!(obj.obj.sections[0].bytes, expected);
+    assert!(obj.obj.sections[0].relocs.is_empty());
 }
 
 #[test]
@@ -195,10 +220,13 @@ fn rom_forward_addresses_are_checked_after_resolution() {
         }
     }
     assemble_rom("mvi a, target\ntarget:\nnop\n").unwrap();
-    for instruction in ["lxi h,", "jmp", "call", ".word"] {
+    for instruction in ["lxi h,", "jmp", "call"] {
         let source = format!("{} target + 65536\ntarget:\nnop\n", instruction);
         assert!(assemble_rom(&source).err().unwrap().message.contains("out of range"));
     }
+    let asm = assemble_rom(".word target + 65536\ntarget:\nnop\n").unwrap();
+    assert_eq!(asm.output.read_byte(0), Some(2));
+    assert_eq!(asm.output.read_byte(1), Some(0));
 }
 
 #[test]

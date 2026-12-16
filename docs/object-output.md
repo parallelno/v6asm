@@ -182,9 +182,10 @@ evaluated as **relocatable expressions**. A relocatable expression is at most:
 - `<(expr)` takes the low byte, `>(expr)` the high byte of the resolved address.
 - An 8-bit instruction immediate or `.byte` element referencing an address
   **must** use `<(expr)` or `>(expr)`. A bare relocatable address is an
-  assembly error, even when its section offset fits in a byte. Constants must
-  fit the destination range; they are never implicitly truncated. See
-  [Operand and Data Ranges](syntax.md#operand-and-data-ranges).
+  assembly error, even when its section offset fits in a byte.
+- Constants in instructions and `.byte` must fit their destination range.
+  `.word` and `.dword` emit the low 16 or 32 bits of constants, respectively.
+  See [Operand and Data Ranges](syntax.md#operand-and-data-ranges).
 - Differences of symbols in **different** sections, scaling a symbol, or other
   non-linear use of a symbol are errors.
 

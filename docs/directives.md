@@ -543,7 +543,7 @@ Emits `FF 10 FF F0 F0`.
 
 ### `.word` / `DW`
 
-Emit one or more 16-bit words (little-endian). Values must be in -32768 through 65535; negative values use two's complement. Out-of-range values are errors rather than implicitly truncated. Object output supports full-address relocations; byte extraction on a relocatable `.word` remains unsupported.
+Emit one or more 16-bit words (little-endian). Non-relocatable values are truncated to their low 16 bits without a range error. Object output supports full-address relocations; byte extraction on a relocatable `.word` remains unsupported.
 
 ```asm
 .word $1234, 42, b0000_1111, -5
@@ -553,7 +553,7 @@ Outputs `34 12 2A 00 0F 00 FB FF`.
 
 ### `.dword` / `DD`
 
-Emit one or more 32-bit words (little-endian). Values must be in -2147483648 through 4294967295; negative values use two's complement. Out-of-range values are errors rather than implicitly truncated.
+Emit one or more 32-bit words (little-endian). Non-relocatable values are truncated to their low 32 bits without a range error. Relocatable expressions are not supported.
 
 ```asm
 .dword $12345678, CONST_BASE + 0x22, -1
