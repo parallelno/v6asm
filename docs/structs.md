@@ -133,8 +133,16 @@ as the engine does today with `name.size` and the offset constants.
 
 ## Inheritance (`extends`)
 
-A struct may extend another struct. Inherited fields keep their original
-offsets and names; new fields are appended:
+A struct may extend another struct. The parent is written either with the
+`extends` keyword or as a parenthesised name — both forms are equivalent:
+
+```asm
+.struct char extends actor
+.struct char(actor)            ; same as the line above
+```
+
+Inherited fields keep their original offsets and names; new fields are
+appended:
 
 ```asm
 .struct char extends actor

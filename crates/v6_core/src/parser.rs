@@ -629,7 +629,32 @@ fn parse_directive(name: &str, tokens: &[LocatedToken], pos: &mut usize) -> AsmR
                 _ => return Err(AsmError::new("Expected struct name after .struct")),
             };
             let mut extends = None;
-            if let Some(Token::Identifier(kw)) = tokens.get(*pos).map(|t| &t.value) {
+            // Parenthesised inheritance form: `.struct char(actor)` is
+            // equivalent to `.struct char extends actor`.
+            if matches!(tokens.get(*pos).map(|t| &t.value), Some(Token::OpenParen)) {
+                *pos += 1;
+                match tokens.get(*pos).map(|t| &t.value) {
+                    Some(Token::Identifier(p)) => {
+                        extends = Some(p.clone());
+                        *pos += 1;
+                    }
+                    _ => {
+                        return Err(AsmError::new(
+                            "Expected parent struct name after '('",
+                        ));
+                    }
+                }
+                match tokens.get(*pos).map(|t| &t.value) {
+                    Some(Token::CloseParen) => {
+                        *pos += 1;
+                    }
+                    _ => {
+                        return Err(AsmError::new(
+                            "Expected ')' after the parent struct name",
+                        ));
+                    }
+                }
+            } else if let Some(Token::Identifier(kw)) = tokens.get(*pos).map(|t| &t.value) {
                 if kw.to_uppercase() == "EXTENDS" {
                     *pos += 1;
                     match tokens.get(*pos).map(|t| &t.value) {

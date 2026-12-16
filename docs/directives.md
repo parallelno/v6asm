@@ -492,7 +492,8 @@ are reserved for assembler-generated pack analysis constants.
 
 Defines a user-defined composite data type (struct). Structs can be expanded
 (instantiated), referenced field-by-field with global labels, and inherited
-(`extends`). See [Structs](structs.md) for the full specification.
+(`extends`, or the equivalent parenthesised form `.struct child(parent)`). See
+[Structs](structs.md) for the full specification.
 
 ```asm
 .struct actor
