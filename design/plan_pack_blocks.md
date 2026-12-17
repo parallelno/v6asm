@@ -33,7 +33,9 @@ bytes. This makes the arena a `.bss`-style region and removes byte emission,
 relocations, and out-of-order code placement entirely.
 
 - **Allowed inside a `.pack` block:** labels (`foo:`), constant/alias defs
-  (`foo = expr`), and uninitialized reservation `.storage <len>` (no filler).
+  (`foo = expr`), uninitialized reservation `.storage <len>` (no filler),
+  `.struct` definitions (they emit no bytes), and uninitialized struct
+  instances/pools.
 - **Forbidden inside a `.pack` block:** instructions; initialized data
   (`.byte` / `.word` / `.dword` / `.text "..."`, or `.storage <len>, <filler>`);
   `.align`; `.org`; section switches (`.section` / `.text` / `.data` /
@@ -89,8 +91,9 @@ labels (which resolve to packed addresses).
 - **Empty** `.pack` block (reserves zero bytes) → error.
 - A `window` block whose reserved length `> 0x100` → error (can never fit a
   page). (`align` and `filler` blocks may exceed 0x100 and span pages.)
-- Any forbidden directive/content (code, initialized data, `.align`, `.org`,
-  section switch, `.optional`, nested `.pack`) inside a block → error.
+- Any forbidden directive/content (code, initialized data, initialized struct
+  instances, `.align`, `.org`, section switch, `.optional`, nested `.pack`)
+  inside a block → error.
 - Unknown keyword after `.pack` → error.
 - `.endpack` without a matching `.pack`, or an unclosed `.pack` → error.
 

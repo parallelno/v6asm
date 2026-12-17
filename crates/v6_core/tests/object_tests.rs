@@ -1434,6 +1434,45 @@ fn pack_blocks_go_into_bss_pack_nobits_section() {
 }
 
 #[test]
+fn pack_allows_struct_definition_and_instance() {
+    let asm = assemble_obj(
+        ".global *\n\
+         lxi h, data\n\
+         lxi d, data.pos_y\n\
+         .pack\n\
+         .struct actor\n\
+         pos_x: word\n\
+         pos_y: word\n\
+         .ends\n\
+         .struct hero(actor)\n\
+         next_ptr: word\n\
+         .ends\n\
+         data: hero\n\
+         .endpack\n",
+    )
+    .unwrap();
+
+    let (data_section, packed) = asm
+        .obj
+        .sections
+        .iter()
+        .enumerate()
+        .find(|(_, section)| section.name == ".bss.pack")
+        .unwrap();
+    assert_eq!(packed.size, 6);
+
+    let data = asm.symbols.get_global_info("data").unwrap();
+    assert_eq!(data.section, Some(data_section));
+    assert_eq!(data.value, Some(0));
+    assert_eq!(asm.symbols.resolve("actor.size"), Some(4));
+    assert_eq!(asm.symbols.resolve("hero.size"), Some(6));
+    assert_eq!(asm.symbols.resolve("hero.next_ptr"), Some(4));
+    assert_eq!(asm.symbols.resolve("data.pos_y"), Some(2));
+    assert_eq!(asm.symbols.resolve("data.size"), Some(6));
+    assert_eq!(asm.symbols.resolve("data.end"), Some(6));
+}
+
+#[test]
 fn pack_label_alias_stays_section_relative() {
     let asm = assemble_obj(
         ".global *\n\

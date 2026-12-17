@@ -1,0 +1,35 @@
+# A `.struct` definition emits no bytes, so it is allowed inside a `.pack`
+# block. Instances that follow in the same block measure it like `.storage`,
+# and the generated constants / instance fields resolve as usual.
+
+[files]
+"main.asm" = '''
+.org $0100
+.pack
+.struct actor
+pos_x: word
+pos_y: word
+.ends
+.struct hero(actor)
+next_ptr: word
+.ends
+hero_data: hero
+HERO_LEN = hero_data.end - hero_data
+.endpack
+
+after_hero:
+'''
+
+[expect]
+
+[expect.symbols]
+"actor.size" = 4
+"hero.size" = 6
+"hero.pos_y" = 2
+"hero.next_ptr" = 4
+hero_data = 256
+"hero_data.end" = 262
+"hero_data.size" = 6
+"hero_data.pos_y" = 258
+HERO_LEN = 6
+after_hero = 262

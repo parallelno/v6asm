@@ -295,6 +295,11 @@ pub struct Assembler {
     struct_builder: Option<StructBuilder>,
     /// Field name awaiting its type inside a `.struct` body.
     pending_field: Option<String>,
+
+    /// True while assembling pass 2. Pack-block collection runs in both passes;
+    /// declarations that may only be registered once (`.struct` definitions)
+    /// consult this to avoid re-defining themselves on the second scan.
+    in_pass2: bool,
 }
 
 /// Collection state for a `.struct` ... `.endstruct` block (pass 1).
@@ -350,6 +355,7 @@ impl Assembler {
             macro_depth: 0,
             struct_builder: None,
             pending_field: None,
+            in_pass2: false,
         }
     }
 
@@ -377,6 +383,7 @@ impl Assembler {
     /// Assemble preprocessed source lines (two-pass)
     pub fn assemble(&mut self, lines: &[SourceLine]) -> AsmResult<()> {
         // Pass 1: Collect symbols and sizes
+        self.in_pass2 = false;
         self.reset_object_state();
         self.pass1(lines)?;
 
@@ -384,6 +391,7 @@ impl Assembler {
         self.resolve_deferred_constants()?;
 
         // Pass 2: Generate code
+        self.in_pass2 = true;
         self.symbols.reset_for_pass2();
         self.symbols.reset_macro_call_count();
         self.pc = 0;
@@ -2982,7 +2990,10 @@ impl Assembler {
         let mut consts: Vec<PackConst> = Vec::new();
         let mut current_global_label: Option<String> = None;
 
-        for line in &lines[start + 1..end] {
+        let mut idx = start + 1;
+        while idx < end {
+            let line = &lines[idx];
+            idx += 1;
             // An instance can only attach to a label on this line.
             let mut last_label: Option<(String, bool)> = None;
             let tokens = tokenize_line(&line.text, line.diag_file(), line.diag_line())
@@ -2993,6 +3004,31 @@ impl Assembler {
                 .map_err(|e| e.ensure_location(line.diag_file(), line.diag_line()).ensure_notes(expansion_notes(line)))?;
             let parsed = parser::parse_line(&tokens, self.cpu_mode)
                 .map_err(|e| e.ensure_location(line.diag_file(), line.diag_line()).ensure_notes(expansion_notes(line)))?;
+            // A `.struct` definition emits no bytes, so it is allowed inside a
+            // `.pack` block. Register it in pass 1 so instances that follow in
+            // the same block can be measured; pass 2 re-scans pack blocks and
+            // must not define the struct a second time.
+            if parsed.len() == 1 {
+                if let ParsedLine::Directive(Directive::StructDef { name, extends }) = &parsed[0] {
+                    let struct_end = self.find_matching_block_end(lines, idx - 1, BlockKind::Struct)?;
+                    if struct_end >= end {
+                        return Err(AsmError::new("Missing .endstruct")
+                            .ensure_location(line.diag_file(), line.diag_line())
+                            .ensure_notes(expansion_notes(line)));
+                    }
+                    if !self.in_pass2 {
+                        self.process_struct_body_pass1(
+                            &lines[idx..struct_end],
+                            name.clone(),
+                            extends.clone(),
+                            line,
+                        )
+                        .map_err(|e| e.ensure_location(line.diag_file(), line.diag_line()).ensure_notes(expansion_notes(line)))?;
+                    }
+                    idx = struct_end + 1;
+                    continue;
+                }
+            }
             for item in &parsed {
                 match item {
                     ParsedLine::Empty => {}
@@ -3099,9 +3135,17 @@ impl Assembler {
                         });
                         size += total as u32;
                     }
+                    ParsedLine::Directive(Directive::StructDef { .. })
+                    | ParsedLine::Directive(Directive::EndStruct) => {
+                        return Err(AsmError::new(
+                            ".struct/.endstruct must be the only statement on their line",
+                        )
+                        .ensure_location(line.diag_file(), line.diag_line())
+                        .ensure_notes(expansion_notes(line)));
+                    }
                     _ => {
                         return Err(AsmError::new(
-                            "Only labels, constant assignments and .storage are allowed inside a .pack block")
+                            "Only labels, constant assignments, .storage, and .struct definitions are allowed inside a .pack block")
                             .ensure_location(line.diag_file(), line.diag_line()).ensure_notes(expansion_notes(line)));
                     }
                 }

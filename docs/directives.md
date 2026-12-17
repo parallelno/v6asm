@@ -428,10 +428,11 @@ after:    .db 0xAA              ; assembled after the reserved space
 ## `.pack` / `.endpack`
 
 Declares movable runtime-only storage blocks. A pack block may contain labels,
-constant assignments, and `.storage <length>` reservations without a filler.
-It may not contain instructions, initialized data, `.align`, `.org`, section
-switches, `.optional`, or another `.pack`. Every block must define at least one
-label and reserve at least one byte.
+constant assignments, `.storage <length>` reservations without a filler,
+`.struct` definitions (which emit no bytes), and uninitialized struct
+instances/pools. It may not contain instructions, initialized data, `.align`,
+`.org`, section switches, `.optional`, or another `.pack`. Every block must
+define at least one label and reserve at least one byte.
 
 The optional keyword selects the placement rule:
 
