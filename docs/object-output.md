@@ -180,9 +180,10 @@ evaluated as **relocatable expressions**. A relocatable expression is at most:
 - A reference to a label or external symbol produces a **relocation**; any
   added/subtracted constant becomes the relocation addend (`A` in `S + A`).
 - `<(expr)` takes the low byte, `>(expr)` the high byte of the resolved address.
-- An 8-bit instruction immediate or `.byte` element referencing an address
-  **must** use `<(expr)` or `>(expr)`. A bare relocatable address is an
-  assembly error, even when its section offset fits in a byte.
+- An 8-bit instruction immediate or `.byte` element referencing a relocatable
+  symbol emits `R_V6C_8`, and the linker verifies the resolved value fits in a
+  byte. Use `<(expr)` or `>(expr)` to explicitly select the low or high byte of
+  a 16-bit address instead.
 - Constants in instructions and `.byte` must fit their destination range.
   `.word` and `.dword` emit the low 16 or 32 bits of constants, respectively.
   See [Operand and Data Ranges](syntax.md#operand-and-data-ranges).
@@ -197,7 +198,7 @@ PC-relative relocations.
 | Name | Value | Width | Produced by |
 |------|-------|-------|-------------|
 | `R_V6C_NONE` | 0 | — | (none) |
-| `R_V6C_8` | 1 | 1 byte | Reserved for compatibility; not emitted from source (explicit byte selection required) |
+| `R_V6C_8` | 1 | 1 byte | 8-bit absolute value: bare relocatable symbol in an 8-bit instruction immediate or `.byte`/`DB` element (linker range-checks to 8 bits) |
 | `R_V6C_16` | 2 | 2 bytes | 16-bit address operands (`JMP`, `CALL`, `LXI`, `LHLD`, `SHLD`, `LDA`, `STA`, conditional jumps/calls) and `.word` |
 | `R_V6C_LO8` | 3 | 1 byte | `<(sym)` low-byte immediate |
 | `R_V6C_HI8` | 4 | 1 byte | `>(sym)` high-byte immediate |

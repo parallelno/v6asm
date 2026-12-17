@@ -158,15 +158,16 @@ constant expression, not just a literal, and validates the resulting vector.
 
 For the destinations in the table, ROM output checks final resolved values,
 including forward label references, and object output checks constants during
-assembly. Relocatable 16-bit addresses remain subject to the linker's range checks.
-A relocatable address in an 8-bit immediate or `.byte` element must explicitly
-select its low byte with `<(expr)` or high byte with `>(expr)`, even if the label
-will eventually be placed below address 256:
+assembly. Relocatable values remain subject to the linker's range checks: a
+relocatable symbol in an 8-bit immediate or `.byte` element emits an 8-bit
+absolute relocation (`R_V6C_8`), and the linker verifies the resolved value fits
+in a byte. Use `<(expr)` or `>(expr)` to explicitly select a byte of a 16-bit
+address:
 
 ```asm
 mvi a, 256             ; error: outside the 8-bit range
 mvi a, <($1234)        ; valid: explicitly selects $34
-mvi a, label           ; object output: error, byte selection required
+mvi a, label           ; object output: 8-bit absolute relocation, range-checked at link time
 mvi a, <(label)        ; object output: low-byte relocation
 db >(label)            ; object output: high-byte relocation
 lxi h, label           ; object output: full 16-bit address relocation

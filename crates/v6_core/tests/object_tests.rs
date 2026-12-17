@@ -189,16 +189,33 @@ fn width_boundaries_and_explicit_extraction_have_matching_rom_and_object_bytes()
 }
 
 #[test]
-fn object_byte_addresses_require_explicit_extraction_even_for_low_labels() {
-    for target in ["target", "external", "target + 1", "@local", "*"] {
-        for instruction in ["mvi a,", "adi", "in", "out", ".byte", "db"] {
+fn object_byte_operands_emit_absolute_or_selected_byte_relocations() {
+    for (target, expected_target, expected_addend) in [
+        ("target", RelocTarget::Section(0), 0i64),
+        ("external", RelocTarget::Symbol("external".to_string()), 0),
+        ("target + 1", RelocTarget::Section(0), 1),
+        ("@local", RelocTarget::Section(0), 0),
+        ("*", RelocTarget::Section(0), 0),
+    ] {
+        for (instruction, operand_offset) in [
+            ("mvi a,", 1u32), ("adi", 1), ("in", 1), ("out", 1), (".byte", 0), ("db", 0),
+        ] {
+            // A bare symbol gets an 8-bit absolute relocation; the linker
+            // checks that the resolved value fits in a byte.
             let source = format!("target:\n@local:\n{} {}\n", instruction, target);
-            let err = assemble_obj(&source).err().unwrap();
-            assert!(err.message.contains("use <(expr) or >(expr)"), "{}: {}", source, err.message);
-            assert_eq!(err.location.unwrap().line, 3);
-            for op in ["<", ">"] {
+            let asm = assemble_obj(&source).unwrap();
+            let reloc = reloc_at(&asm, operand_offset);
+            assert_eq!(reloc.kind, RelocKind::Abs8, "{}", source);
+            assert_eq!(reloc.target, expected_target, "{}", source);
+            assert_eq!(reloc.addend, expected_addend, "{}", source);
+            // Explicit byte extraction still selects LO8/HI8.
+            for (op, kind) in [("<", RelocKind::Lo8), (">", RelocKind::Hi8)] {
                 let source = format!("target:\n@local:\n{} {}({})\n", instruction, op, target);
-                assemble_obj(&source).unwrap();
+                let asm = assemble_obj(&source).unwrap();
+                let reloc = reloc_at(&asm, operand_offset);
+                assert_eq!(reloc.kind, kind, "{}", source);
+                assert_eq!(reloc.target, expected_target, "{}", source);
+                assert_eq!(reloc.addend, expected_addend, "{}", source);
             }
         }
     }
@@ -264,8 +281,10 @@ fn z80_compatibility_operands_follow_width_rules() {
             assert!(err.message.contains("out of range"), "{}: {}", instruction, err.message);
         }
     }
-    let err = assemble_source("label:\nld a, label\n", OutputFormat::Obj, CpuMode::Z80).err().unwrap();
-    assert!(err.message.contains("use <(expr) or >(expr)"));
+    let asm = assemble_source("label:\nld a, label\n", OutputFormat::Obj, CpuMode::Z80).unwrap();
+    let reloc = reloc_at(&asm, 1);
+    assert_eq!(reloc.kind, RelocKind::Abs8);
+    assert_eq!(reloc.target, RelocTarget::Section(0));
     assemble_source("label:\nld a, <(label)\n", OutputFormat::Obj, CpuMode::Z80).unwrap();
 }
 

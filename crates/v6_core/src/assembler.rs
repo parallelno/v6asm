@@ -1896,7 +1896,7 @@ impl Assembler {
             if encoded.has_imm8 && expr_idx < expressions.len() {
                 let rv = self.eval_reloc(&expressions[expr_idx])?;
                 if let Some(target) = rv.target.clone() {
-                    let kind = Self::byte_reloc_kind(rv.byte_op, "8-bit immediate")?;
+                    let kind = Self::byte_reloc_kind(rv.byte_op);
                     self.obj.sections[active].add_reloc(Reloc {
                         offset: base + 1,
                         kind,
@@ -1981,14 +1981,15 @@ impl Assembler {
         Ok(value)
     }
 
-    fn byte_reloc_kind(byte_op: ByteOp, context: &str) -> AsmResult<RelocKind> {
+    /// Choose the relocation kind for an 8-bit operand referencing a
+    /// relocatable symbol. A bare symbol gets `R_V6C_8`, whose linker fixup
+    /// verifies the resolved value fits in 8 bits; explicit `<`/`>` select the
+    /// low/high byte of a 16-bit address without a range check.
+    fn byte_reloc_kind(byte_op: ByteOp) -> RelocKind {
         match byte_op {
-            ByteOp::Lo => Ok(RelocKind::Lo8),
-            ByteOp::Hi => Ok(RelocKind::Hi8),
-            ByteOp::None => Err(AsmError::new(format!(
-                "relocatable address used as an {}; use <(expr) or >(expr) to select a byte explicitly",
-                context,
-            ))),
+            ByteOp::None => RelocKind::Abs8,
+            ByteOp::Lo => RelocKind::Lo8,
+            ByteOp::Hi => RelocKind::Hi8,
         }
     }
 
@@ -2000,7 +2001,7 @@ impl Assembler {
             let off = self.obj.sections[active].size;
             let rv = self.eval_reloc(expr)?;
             if let Some(target) = rv.target.clone() {
-                let kind = Self::byte_reloc_kind(rv.byte_op, "8-bit data byte")?;
+                let kind = Self::byte_reloc_kind(rv.byte_op);
                 self.obj.sections[active].add_reloc(Reloc { offset: off, kind, target, addend: rv.addend });
                 self.out_emit_byte(0);
             } else {
