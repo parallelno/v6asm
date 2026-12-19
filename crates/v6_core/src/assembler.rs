@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::diagnostics::{AsmError, AsmResult, SourceLocation};
 use crate::encoding::{Encoding, EncodingCase, EncodingType};
-use crate::expr::{eval_expr, eval_expr_reloc, parse_expression, ByteOp, Expr, RelocValue, SymValue};
+use crate::expr::{eval_expr, eval_expr_reloc, eval_expr_with_failure, parse_expression, ByteOp, EvalFailure, Expr, RelocValue, SymValue};
 use crate::instructions::{encode_instruction, ParsedOperand};
 use crate::lexer::{tokenize_line, LocatedToken, Token};
 use crate::object::section::{Reloc, RelocKind, Section};
@@ -472,8 +472,7 @@ impl Assembler {
                     match control {
                         ControlDirective::If(expr) => {
                             let end = self.find_matching_block_end(lines, i, BlockKind::If)?;
-                            if self.eval_expr(expr)
-                                .map_err(|e| e.ensure_location(line.diag_file(), line.diag_line()).ensure_notes(expansion_notes(line)))? != 0 {
+                            if self.eval_if(expr, line)? != 0 {
                                 self.process_lines_pass1(&lines[i + 1..end])?;
                             }
                             i = end + 1;
@@ -910,8 +909,7 @@ impl Assembler {
                                 byte_count: 0,
                                 macro_expansion: line.macro_context.is_some(),
                             });
-                            if self.eval_expr(expr)
-                                .map_err(|e| e.ensure_location(line.diag_file(), line.diag_line()).ensure_notes(expansion_notes(line)))? != 0 {
+                            if self.eval_if(expr, line)? != 0 {
                                 self.process_lines_pass2(&lines[i + 1..end])?;
                             }
                             // Record the closing .endif
@@ -2057,6 +2055,75 @@ impl Assembler {
         eval_expr(expr, &|name| {
             symbols.resolve(name).or_else(|| symbols.resolve_local(name))
         }, self.pc)
+    }
+
+    fn eval_if(&self, expr: &Expr, line: &SourceLine) -> AsmResult<i64> {
+        let symbols = &self.symbols;
+        eval_expr_with_failure(expr, &|name| {
+            symbols.resolve(name).or_else(|| symbols.resolve_local(name))
+        }, self.pc).map_err(|failure| {
+            if let EvalFailure::UndefinedSymbol { name, is_local } = failure {
+                let mut macros = line.expansion.iter().filter(|site| site.kind == ExpansionKind::Macro);
+                if let Some(call) = macros.next() {
+                    // Point at the user-facing call, even if the `.if` is in a nested macro.
+                    let inner = macros.next_back().unwrap_or(call);
+                    let macro_name = inner.name.as_deref().unwrap_or_default();
+                    let mut error = self.macro_if_error(macro_name, name, is_local)
+                        .ensure_location(&call.invocation_file, call.invocation_line);
+                    if inner != call {
+                        error = error.ensure_notes(expansion_notes(line));
+                    }
+                    return error;
+                }
+            }
+            AsmError::from(failure)
+                .ensure_location(line.diag_file(), line.diag_line())
+                .ensure_notes(expansion_notes(line))
+        })
+    }
+
+    /// Follow deferred constants in the active macro to name the missing input
+    /// rather than the temporary checked by `.if`. Do not reinterpret constants
+    /// from other namespaces in this expansion's scope.
+    fn macro_if_error(&self, macro_name: &str, name: &str, is_local: bool) -> AsmError {
+        let symbols = &self.symbols;
+        let mut name = name.to_string();
+        let mut is_local = is_local;
+        let mut seen = Vec::new();
+        loop {
+            let undefined = |symbol: &str| {
+                AsmError::new(format!("`.if` in `{}` needs `{}`, which is not yet defined", macro_name, symbol))
+                    .with_help("define symbols used by the macro’s `.if` before calling it")
+            };
+            if is_local {
+                return undefined(&format!("@{}", name));
+            }
+            let Some(info) = symbols.get_global_info(&name) else {
+                return undefined(&name);
+            };
+            let key = info.original_name.to_uppercase();
+            if seen.contains(&key) {
+                return AsmError::new(format!("`.if` in `{}` needs `{}`, which has a circular definition", macro_name, name));
+            }
+            let unresolved = || AsmError::new(format!("`.if` in `{}` needs `{}`, which is not yet resolved", macro_name, name));
+            if seen.len() == 16 || key != symbols.scoped_global_name(&name).to_uppercase() {
+                return unresolved();
+            }
+            let Some(expr) = info.expr else {
+                return unresolved();
+            };
+            let Err(EvalFailure::UndefinedSymbol { name: dependency, is_local: local }) =
+                eval_expr_with_failure(&expr, &|symbol| {
+                    symbols.resolve(symbol)
+                        .or_else(|| symbols.resolve_local_in_scope(symbol, info.scope_id))
+                }, self.pc)
+            else {
+                return unresolved();
+            };
+            seen.push(key);
+            name = dependency.to_string();
+            is_local = local;
+        }
     }
 
     /// Evaluate an expression as a relocatable value (object mode).

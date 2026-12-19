@@ -175,6 +175,9 @@ fn print_error(e: &AsmError) {
     for note in &e.notes {
         aeprintln!("{} {}", style::paint(style::note(), "= note:"), note);
     }
+    if let Some(help) = &e.help {
+        aeprintln!("{} {}", style::paint(style::note(), "= help:"), help);
+    }
     aeprintln!();
 }
 

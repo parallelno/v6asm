@@ -73,6 +73,75 @@ fn assemble_rom(source: &str) -> Result<Assembler, AsmError> {
 }
 
 #[test]
+fn macro_if_reports_unresolved_struct_field_at_call() {
+    let source = "\
+.struct actor
+    erase_wh: word
+.endstruct
+.macro HL_ADVANCE(addr_from, addr_to)
+    diff_addr = addr_to - addr_from
+    .if diff_addr < 0
+        dcx h
+    .endif
+.endmacro
+HL_ADVANCE(knight_data.erase_wh + 1, knight_data.erase_wh)
+knight_data: actor
+";
+
+    for format in [OutputFormat::Rom, OutputFormat::Obj] {
+        let error = assemble_source(source, format, CpuMode::I8080).err().unwrap();
+        assert_eq!(error.to_string(), concat!(
+            "error: `.if` in `HL_ADVANCE` needs `knight_data.erase_wh`, which is not yet defined\n",
+            "  --> main.asm:10\n",
+            "   = help: define symbols used by the macro’s `.if` before calling it",
+        ));
+
+        let offsets = source.replace("knight_data.erase_wh", "actor.erase_wh");
+        assert!(assemble_source(&offsets, format, CpuMode::I8080).is_ok());
+    }
+}
+
+#[test]
+fn macro_if_reports_direct_undefined_argument_at_outer_call() {
+    let source = "\
+.macro INNER(value)
+    .if value
+        nop
+    .endif
+.endmacro
+.macro OUTER(arg)
+    INNER(arg)
+.endmacro
+OUTER(missing)
+";
+    let error = assemble_rom(source).err().unwrap();
+    assert_eq!(error.message, "`.if` in `INNER` needs `missing`, which is not yet defined");
+    assert_eq!(error.location.unwrap().line, 9);
+    assert_eq!(error.notes, [
+        "in expansion of macro 'INNER', invoked at main.asm:7",
+        "in expansion of macro 'OUTER', invoked at main.asm:9",
+    ]);
+    assert!(error.help.is_some());
+}
+
+#[test]
+fn macro_if_preserves_arithmetic_error_at_definition() {
+    let source = "\
+.macro CHECK(value)
+    .if 1 / value
+        nop
+    .endif
+.endmacro
+CHECK(0)
+";
+    let error = assemble_rom(source).err().unwrap();
+    assert_eq!(error.message, "Division by zero");
+    assert_eq!(error.location.unwrap().line, 2);
+    assert_eq!(error.notes, ["in expansion of macro 'CHECK', invoked at main.asm:6"]);
+    assert!(error.help.is_none());
+}
+
+#[test]
 fn width_limited_constants_reject_overflow_in_both_formats() {
     let byte_instructions = [
         "mvi a,", "mvi m,", "adi", "aci", "sui", "sbi", "ani", "xri", "ori", "cpi", "in", "out",

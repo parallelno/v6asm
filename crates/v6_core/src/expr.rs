@@ -70,18 +70,47 @@ pub fn eval_expr(
     resolve_symbol: &dyn Fn(&str) -> Option<i64>,
     pc: u16,
 ) -> AsmResult<i64> {
+    eval_expr_with_failure(expr, resolve_symbol, pc).map_err(AsmError::from)
+}
+
+pub(crate) enum EvalFailure<'a> {
+    UndefinedSymbol { name: &'a str, is_local: bool },
+    DivisionByZero,
+    ModuloByZero,
+}
+
+impl From<EvalFailure<'_>> for AsmError {
+    fn from(failure: EvalFailure<'_>) -> Self {
+        match failure {
+            EvalFailure::UndefinedSymbol { name, is_local: false } => {
+                AsmError::new(format!("Undefined symbol: {}", name))
+            }
+            EvalFailure::UndefinedSymbol { name, is_local: true } => {
+                AsmError::new(format!("Undefined local symbol: @{}", name))
+            }
+            EvalFailure::DivisionByZero => AsmError::new("Division by zero"),
+            EvalFailure::ModuloByZero => AsmError::new("Modulo by zero"),
+        }
+    }
+}
+
+pub(crate) fn eval_expr_with_failure<'a>(
+    expr: &'a Expr,
+    resolve_symbol: &dyn Fn(&str) -> Option<i64>,
+    pc: u16,
+) -> Result<i64, EvalFailure<'a>> {
     match expr {
         Expr::Number(n) => Ok(*n),
         Expr::BoolLiteral(b) => Ok(if *b { 1 } else { 0 }),
         Expr::CurrentPC => Ok(pc as i64),
         Expr::Symbol(name) => {
-            resolve_symbol(name).ok_or_else(|| AsmError::new(format!("Undefined symbol: {}", name)))
+            resolve_symbol(name).ok_or(EvalFailure::UndefinedSymbol { name, is_local: false })
         }
         Expr::LocalSymbol(name) => {
-            resolve_symbol(name).ok_or_else(|| AsmError::new(format!("Undefined local symbol: @{}", name)))
+            resolve_symbol(name).ok_or(EvalFailure::UndefinedSymbol { name, is_local: true })
         }
         Expr::UnaryOp { op, expr } => {
-            let val = eval_expr(expr, resolve_symbol, pc)?;
+            let val = eval_expr_with_failure(expr, resolve_symbol, pc)?;
             Ok(match op {
                 UnaryOp::Plus => val,
                 UnaryOp::Minus => -val,
@@ -92,21 +121,21 @@ pub fn eval_expr(
             })
         }
         Expr::BinaryOp { op, left, right } => {
-            let l = eval_expr(left, resolve_symbol, pc)?;
-            let r = eval_expr(right, resolve_symbol, pc)?;
+            let l = eval_expr_with_failure(left, resolve_symbol, pc)?;
+            let r = eval_expr_with_failure(right, resolve_symbol, pc)?;
             Ok(match op {
                 BinaryOp::Add => l.wrapping_add(r),
                 BinaryOp::Sub => l.wrapping_sub(r),
                 BinaryOp::Mul => l.wrapping_mul(r),
                 BinaryOp::Div => {
                     if r == 0 {
-                        return Err(AsmError::new("Division by zero"));
+                        return Err(EvalFailure::DivisionByZero);
                     }
                     l / r
                 }
                 BinaryOp::Mod => {
                     if r == 0 {
-                        return Err(AsmError::new("Modulo by zero"));
+                        return Err(EvalFailure::ModuloByZero);
                     }
                     l % r
                 }

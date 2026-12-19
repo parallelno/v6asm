@@ -23,6 +23,8 @@ pub struct AsmError {
     /// Additional context notes, e.g. the chain of macro invocations that led
     /// to the failing line. Rendered under the main diagnostic.
     pub notes: Vec<String>,
+    /// A suggested action to address the error.
+    pub help: Option<String>,
 }
 
 impl fmt::Display for AsmError {
@@ -46,6 +48,9 @@ impl fmt::Display for AsmError {
         for note in &self.notes {
             write!(f, "\n   = note: {}", note)?;
         }
+        if let Some(help) = &self.help {
+            write!(f, "\n   = help: {}", help)?;
+        }
         Ok(())
     }
 }
@@ -59,6 +64,7 @@ impl AsmError {
             message: message.into(),
             source_line: None,
             notes: Vec::new(),
+            help: None,
         }
     }
 
@@ -69,6 +75,11 @@ impl AsmError {
 
     pub fn with_source_line(mut self, line: impl Into<String>) -> Self {
         self.source_line = Some(line.into());
+        self
+    }
+
+    pub fn with_help(mut self, help: impl Into<String>) -> Self {
+        self.help = Some(help.into());
         self
     }
 
