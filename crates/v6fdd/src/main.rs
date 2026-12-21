@@ -3,6 +3,7 @@ use anstyle::{AnsiColor, Style};
 use clap::Parser;
 use std::path::PathBuf;
 use v6_core::fdd::filesystem::Filesystem;
+use v6_core::fdd::image::{DIRECTORY_START_OFFSET, FDD_SECTOR_LEN};
 
 /// Red bold — error messages.
 fn err_style() -> Style {
@@ -29,8 +30,12 @@ struct Cli {
     #[arg(short = 't', long = "template")]
     template: Option<PathBuf>,
 
+    /// Flat program linked at $0100 for the stock Vector-06c boots v3.0 ROM
+    #[arg(long, value_name = "PROGRAM", conflicts_with = "template")]
+    stock_boot: Option<PathBuf>,
+
     /// Files to add to the FDD image (can be repeated)
-    #[arg(short = 'i', long = "input", required = true)]
+    #[arg(short = 'i', long = "input", required_unless_present = "stock_boot")]
     input: Vec<PathBuf>,
 
     /// Output FDD image file
@@ -51,6 +56,17 @@ fn main() {
     } else {
         Filesystem::new()
     };
+
+    if let Some(path) = &cli.stock_boot {
+        let program = std::fs::read(path).unwrap_or_else(|e| {
+            aeprintln!("{} reading boot program {path:?}: {e}", paint(err_style(), "Error"));
+            std::process::exit(1);
+        });
+        if let Err(error) = install_stock_boot(&mut fs.bytes, &program) {
+            aeprintln!("{} installing boot program {path:?}: {error}", paint(err_style(), "Error"));
+            std::process::exit(1);
+        }
+    }
 
     for input_path in &cli.input {
         let data = std::fs::read(input_path).unwrap_or_else(|e| {
@@ -92,4 +108,51 @@ fn main() {
     });
 
     aeprintln!("{}", paint(ok_style(), format!("FDD image written to {:?}", cli.output)));
+}
+
+const STOCK_PROGRAM_OFFSET: usize = 0x80;
+const STOCK_PROGRAM_MAX: usize = DIRECTORY_START_OFFSET - STOCK_PROGRAM_OFFSET;
+
+fn install_stock_boot(image: &mut [u8], program: &[u8]) -> Result<(), String> {
+    if program.is_empty() || program.len() > STOCK_PROGRAM_MAX {
+        return Err(format!("program must be 1 to {STOCK_PROGRAM_MAX} bytes"));
+    }
+
+    // The firmware loads sector 1 at $0080, so file offset $0080 becomes RAM $0100.
+    let end = STOCK_PROGRAM_OFFSET + program.len();
+    let sectors = end.div_ceil(FDD_SECTOR_LEN);
+    image[..sectors * FDD_SECTOR_LEN].fill(0);
+    image[4] = sectors as u8;
+    image[0x1f] = image[..0x1f]
+        .iter()
+        .fold(0x66u8, |sum, &byte| sum.wrapping_add(byte));
+    image[STOCK_PROGRAM_OFFSET..end].copy_from_slice(program);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stock_boot_counts_the_header_when_the_program_spills_into_another_sector() {
+        let mut fs = Filesystem::new();
+        let program = vec![0x76; 897];
+        install_stock_boot(&mut fs.bytes, &program).unwrap();
+        assert_eq!(fs.bytes[4], 2);
+        assert_eq!(fs.bytes[0x1f], 0x68);
+        assert_eq!(&fs.bytes[0x80..0x401], &program);
+        assert!(fs.bytes[0x401..0x800].iter().all(|&byte| byte == 0));
+    }
+
+    #[test]
+    fn stock_boot_fits_up_to_the_directory_and_rejects_larger_or_empty_programs() {
+        let mut fs = Filesystem::new();
+        install_stock_boot(&mut fs.bytes, &vec![0x76; STOCK_PROGRAM_MAX]).unwrap();
+        assert_eq!(fs.bytes[4], 40);
+        assert_eq!(fs.bytes[DIRECTORY_START_OFFSET - 1], 0x76);
+        assert_eq!(fs.bytes[DIRECTORY_START_OFFSET], 0xe5);
+        assert!(install_stock_boot(&mut fs.bytes, &[]).is_err());
+        assert!(install_stock_boot(&mut fs.bytes, &vec![0; STOCK_PROGRAM_MAX + 1]).is_err());
+    }
 }

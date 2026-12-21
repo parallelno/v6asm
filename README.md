@@ -32,7 +32,7 @@ listing file for inspection.
 | Tool | Purpose |
 |------|---------|
 | `v6asm` | Assembler — `.asm` → `.rom` binary |
-| `v6fdd` | FDD utility — packs files into a `.fdd` disk image |
+| [`v6fdd`](docs/cli.md#v6fdd-build-a-floppy-image) | FDD utility — packs files into a `.fdd` disk image |
 
 ## Installation
 

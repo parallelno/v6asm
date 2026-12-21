@@ -70,3 +70,33 @@ v6asm -v                              # print version
 
 See [Debug Metadata](debug-metadata.md) for object and direct-ROM workflows,
 emitted DWARF sections, source attribution, and current limitations.
+
+## `v6fdd`: Build a floppy image
+
+Use `-i` / `--input` once per file to add to the disk directory, and
+`-o` / `--output` to name the resulting image. To
+start from an existing image, such as a bootable RDS disk, use `-t` /
+`--template`. Without a template or `--stock-boot`, `v6fdd` creates
+a blank filesystem and adds the input files.
+
+```bash
+v6fdd -t rds308.fdd -i APP.COM -i AUTOEXEC.BAT -o game.fdd
+```
+
+### Stock Vector-06c floppy boot
+
+```bash
+v6fdd --stock-boot game.rom -i LEVEL.BIN -o game.fdd
+```
+
+`--stock-boot <PROGRAM>` takes the application, not the machine's boot
+firmware. Supply a flat executable linked to run at `$0100`, from 1 to 40,832
+bytes. Without `--stock-boot`, at least one `--input` is required. With
+`--stock-boot`, input files are optional and `--template` cannot be used.
+
+The packer writes a header and the executable in the reserved disk area.
+The header's byte at offset `$04` counts the 1 KiB sectors to load, including
+the header sector. Byte `$1F` is the low byte of `$66` plus the sum of bytes
+`$00` through `$1E`. The executable starts at disk offset `$80` and is
+zero-padded to the end of its last sector. The MicroDOS directory starts at
+disk offset `$A000`; `-i` files are stored in the filesystem as usual.
