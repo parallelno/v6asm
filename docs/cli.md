@@ -76,23 +76,24 @@ emitted DWARF sections, source attribution, and current limitations.
 Use `-i` / `--input` once per file to add to the disk directory, and
 `-o` / `--output` to name the resulting image. To
 start from an existing image, such as a bootable RDS disk, use `-t` /
-`--template`. Without a template or `--stock-boot`, `v6fdd` creates
-a blank filesystem and adds the input files.
+`--template`. Without a template or `--boot`, `v6fdd` creates
+a blank filesystem. You can omit `-i` to create an empty image or use
+a template without adding any files.
 
 ```bash
+v6fdd -o blank.fdd
 v6fdd -t rds308.fdd -i APP.COM -i AUTOEXEC.BAT -o game.fdd
 ```
 
 ### Stock Vector-06c floppy boot
 
 ```bash
-v6fdd --stock-boot game.rom -i LEVEL.BIN -o game.fdd
+v6fdd --boot game.rom -i LEVEL.BIN -o game.fdd
 ```
 
-`--stock-boot <PROGRAM>` takes the application, not the machine's boot
-firmware. Supply a flat executable linked to run at `$0100`, from 1 to 40,832
-bytes. Without `--stock-boot`, at least one `--input` is required. With
-`--stock-boot`, input files are optional and `--template` cannot be used.
+`--boot <PROGRAM>` a flat executable linked to run at `$0100`, from 1 to
+40,832 bytes. Input files are optional, and `--template` cannot be combined
+with `--boot`.
 
 The packer writes a header and the executable in the reserved disk area.
 The header's byte at offset `$04` counts the 1 KiB sectors to load, including

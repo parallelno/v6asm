@@ -32,10 +32,10 @@ struct Cli {
 
     /// Flat program linked at $0100 for the stock Vector-06c boots v3.0 ROM
     #[arg(long, value_name = "PROGRAM", conflicts_with = "template")]
-    stock_boot: Option<PathBuf>,
+    boot: Option<PathBuf>,
 
     /// Files to add to the FDD image (can be repeated)
-    #[arg(short = 'i', long = "input", required_unless_present = "stock_boot")]
+    #[arg(short = 'i', long = "input")]
     input: Vec<PathBuf>,
 
     /// Output FDD image file
@@ -57,12 +57,12 @@ fn main() {
         Filesystem::new()
     };
 
-    if let Some(path) = &cli.stock_boot {
+    if let Some(path) = &cli.boot {
         let program = std::fs::read(path).unwrap_or_else(|e| {
             aeprintln!("{} reading boot program {path:?}: {e}", paint(err_style(), "Error"));
             std::process::exit(1);
         });
-        if let Err(error) = install_stock_boot(&mut fs.bytes, &program) {
+        if let Err(error) = install_boot(&mut fs.bytes, &program) {
             aeprintln!("{} installing boot program {path:?}: {error}", paint(err_style(), "Error"));
             std::process::exit(1);
         }
@@ -113,7 +113,7 @@ fn main() {
 const STOCK_PROGRAM_OFFSET: usize = 0x80;
 const STOCK_PROGRAM_MAX: usize = DIRECTORY_START_OFFSET - STOCK_PROGRAM_OFFSET;
 
-fn install_stock_boot(image: &mut [u8], program: &[u8]) -> Result<(), String> {
+fn install_boot(image: &mut [u8], program: &[u8]) -> Result<(), String> {
     if program.is_empty() || program.len() > STOCK_PROGRAM_MAX {
         return Err(format!("program must be 1 to {STOCK_PROGRAM_MAX} bytes"));
     }
@@ -135,10 +135,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stock_boot_counts_the_header_when_the_program_spills_into_another_sector() {
+    fn accepts_blank_and_template_only_images() {
+        let blank = Cli::try_parse_from(["v6fdd", "-o", "blank.fdd"]).unwrap();
+        assert!(blank.input.is_empty());
+        let template =
+            Cli::try_parse_from(["v6fdd", "-t", "base.fdd", "-o", "copy.fdd"]).unwrap();
+        assert!(template.input.is_empty());
+    }
+
+    #[test]
+    fn boot_counts_the_header_when_the_program_spills_into_another_sector() {
         let mut fs = Filesystem::new();
         let program = vec![0x76; 897];
-        install_stock_boot(&mut fs.bytes, &program).unwrap();
+        install_boot(&mut fs.bytes, &program).unwrap();
         assert_eq!(fs.bytes[4], 2);
         assert_eq!(fs.bytes[0x1f], 0x68);
         assert_eq!(&fs.bytes[0x80..0x401], &program);
@@ -146,13 +155,13 @@ mod tests {
     }
 
     #[test]
-    fn stock_boot_fits_up_to_the_directory_and_rejects_larger_or_empty_programs() {
+    fn boot_fits_up_to_the_directory_and_rejects_larger_or_empty_programs() {
         let mut fs = Filesystem::new();
-        install_stock_boot(&mut fs.bytes, &vec![0x76; STOCK_PROGRAM_MAX]).unwrap();
+        install_boot(&mut fs.bytes, &vec![0x76; STOCK_PROGRAM_MAX]).unwrap();
         assert_eq!(fs.bytes[4], 40);
         assert_eq!(fs.bytes[DIRECTORY_START_OFFSET - 1], 0x76);
         assert_eq!(fs.bytes[DIRECTORY_START_OFFSET], 0xe5);
-        assert!(install_stock_boot(&mut fs.bytes, &[]).is_err());
-        assert!(install_stock_boot(&mut fs.bytes, &vec![0; STOCK_PROGRAM_MAX + 1]).is_err());
+        assert!(install_boot(&mut fs.bytes, &[]).is_err());
+        assert!(install_boot(&mut fs.bytes, &vec![0; STOCK_PROGRAM_MAX + 1]).is_err());
     }
 }
